@@ -5,7 +5,7 @@ from typing import Union, Optional
 
 from graia.ariadne.message.chain import MessageChain
 from graia.ariadne.message.element import Image, At, Plain
-from aiocqhttp import CQHttp, Event, MessageSegment
+from aiocqhttp import CQHttp, Event, MessageSegment, Message
 from graia.ariadne.message.parser.base import DetectPrefix
 from graia.broadcast import ExecutionStop
 
@@ -37,40 +37,26 @@ class MentionMe:
                 return chain.removeprefix(" ")
         raise ExecutionStop
 
-# TODO: use MessageSegment
-# https://github.com/nonebot/aiocqhttp/blob/master/docs/common-topics.md
 def transform_message_chain(text: str) -> MessageChain:
-    pattern = r"\[CQ:(\w+),([^\]]+)\]"
-    matches = re.finditer(pattern, text)
-
-    message_classes = {
-        "text": Plain,
-        "image": Image,
-        "at": At,
-        # Add more message classes here
-    }
-
+    """
+    Convert CQ code message to Graia MessageChain using aiocqhttp's Message parser.
+    """
+    msg = Message(text)
     messages = []
-    start = 0
-    for match in matches:
-        cq_type, params_str = match.groups()
-        params = dict(re.findall(r"(\w+)=([^,]+)", params_str))
-        message_class = message_classes.get(cq_type)
-        if message_class:
-            text_segment = text[start:match.start()]
-            if text_segment:
-                messages.append(Plain(text_segment))
-            if cq_type == "at":
-                params["target"] = int(params.pop("qq"))
-            messages.append(message_class(**params))
-            start = match.end()
-    # Append any remaining plain text
-    text_segment = text[start:]
-    if text_segment:
-        messages.append(Plain(text_segment))
 
-    message_chain = MessageChain(*messages)
-    return message_chain
+    for segment in msg:
+        if segment.type == "text":
+            text_content = segment.data.get("text", "")
+            if text_content:
+                messages.append(Plain(text_content))
+        elif segment.type == "image":
+            messages.append(Image(**segment.data))
+        elif segment.type == "at":
+            # Convert 'qq' parameter to 'target' for Graia At element
+            messages.append(At(target=int(segment.data["qq"])))
+        # Add more message types as needed
+
+    return MessageChain(*messages)
 
 
 FriendTrigger = DetectPrefix(config.trigger.prefix + config.trigger.prefix_friend)
